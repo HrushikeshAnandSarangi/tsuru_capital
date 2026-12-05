@@ -1,14 +1,18 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
+use std::path::Path;
+
+//Errors
+#[derive(Debug)]
+pub enum ParseErrors{
+    NotImplemented,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
+//processing a pcap capture and extract its quoate message
+// # Arguments
+// `path`- Path to the input pcap.gz file 
+// `reorder`- whether to reorder quotes by acceptance timestamps
+pub fn process_file( 
+    path:&Path,
+    reorder:bool,
+    )-> Result<(),ParseErrors>{
+    todo!("Implementation pending")
 }
