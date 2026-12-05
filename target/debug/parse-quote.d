@@ -1,1 +1,0 @@
-C:\Users\hrush\OneDrive\Desktop\tsuru_capital_assignment\target\debug\parse-quote.exe: C:\Users\hrush\OneDrive\Desktop\tsuru_capital_assignment\parse-quote\src\main.rs C:\Users\hrush\OneDrive\Desktop\tsuru_capital_assignment\parse-quote-core\src\lib.rs
