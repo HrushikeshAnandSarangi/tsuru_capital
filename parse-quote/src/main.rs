@@ -24,6 +24,14 @@ struct Args{
 
 fn main() {
     let args=Args::parse();
-    println!("Input file:{}",args.input.display());
-    println!("Reordering enabled: {}",args.reorder);
+    match parse_quote_core::process_file(&args.input,args.reorder){
+        Ok(stats)=>{
+            println!("Packets read:{}",stats.packets_read);
+            println!("Data link:{}",stats.datalink);
+        }
+        Err(error)=>{
+            eprint!("Error:{error}");
+            std::process::exit(1);
+        }
+    }
 }
