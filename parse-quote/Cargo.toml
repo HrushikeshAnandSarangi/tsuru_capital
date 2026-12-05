@@ -6,3 +6,5 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+parse-quote-core={path="../parse-quote-core/"}
