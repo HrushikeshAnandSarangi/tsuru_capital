@@ -28,6 +28,7 @@ fn main() {
         Ok(stats)=>{
             println!("Packets read:{}",stats.packets_read);
             println!("Data link:{}",stats.datalink);
+            println!("Protocols count:{:?}",stats.protocols);
         }
         Err(error)=>{
             eprint!("Error:{error}");
