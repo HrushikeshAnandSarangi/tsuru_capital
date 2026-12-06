@@ -1,4 +1,4 @@
-use core::{convert::{Into, TryInto}, result::Result::Err, usize};
+use core::{convert::{Into, TryInto}, result::Result::{Err}, usize};
 use std::{collections::HashMap, fs::File, io::Read, path::Path};
 use thiserror::Error;
 use flate2::read::GzDecoder;
@@ -36,7 +36,11 @@ pub enum ParseErrors{
     InvalidQuote(String),//For misaligned quote messages
 
     #[error("invalid IPV4 packet:{0}")]
-    InvalidIpv4(String),
+    InvalidIpv4(String),//For damaged ipv4 packets 
+
+    #[error("invalid UDP datagram:{0}")]
+    InvalidUdp(String),
+
 }
 
 
@@ -65,6 +69,16 @@ pub struct ProtocolStatistics{
     pub arp:u64,
     pub ieee_802_3:u64,
     pub other:HashMap<u16,u64>,
+    pub udp:UdpStatistics,
+}
+//UDP Statistics 
+#[derive(Debug,Default)]
+pub struct UdpStatistics{
+    pub udp:u64,
+    pub target_udp:u64,
+    pub quote_candidates:u64,
+    pub valid_quotes:u64,
+    pub invalid_quotes:u64,
 }
 //IPV4 Packets skeleton
 pub struct Ipv4Packet<'a>{
@@ -76,6 +90,17 @@ pub struct Ipv4Packet<'a>{
     pub more_fragments:bool,
     pub payload: &'a [u8],
 }
+//UDP datagram  structure 
+#[derive(Debug)]
+pub struct UdpDatagram<'a>{
+    pub source_port:u16,
+    pub destination_port:u16,
+    pub length:u16,
+    pub checksum:u16,
+    pub payload: &'a [u8],
+
+}
+
 
 
 
@@ -107,6 +132,47 @@ fn read_capture(reader:Box<dyn Read>)->Result<CaptureStatistics,ParseErrors>{
                 match frame.ethernet_type{
                     ETH_TYPE_IPV4=>{
                         protocols.ipv4+=1;
+                        match extract_ipv4(frame.payload){
+                            Ok(ip)=>{
+                                if ip.protocol != 17{
+                                    continue;
+                                }
+                                if ip.protocol == 17{
+                                    protocols.udp.udp+=1;
+                                }
+                                if ip.fragment_offset !=0 || ip.more_fragments{
+                                    continue;
+                                }
+                                match extract_udp(ip.payload){
+                                    Ok(udp)=>{
+                                        if udp.destination_port != 15515 && udp.destination_port != 15516{
+                                            continue;
+                                        }
+                                        protocols.udp.target_udp+=1;
+                                        if udp.payload.starts_with(b"B6034"){
+                                            protocols.udp.quote_candidates+=1;
+                                            if udp.payload.len()==215 && udp.payload[214]==0xFF{
+                                                protocols.udp.valid_quotes+=1;
+                                            }else{
+                                                protocols.udp.invalid_quotes+=1;
+                                            }
+                                            println!("Quote Candidate | Src:{} | Destination:{} | Payload Length: {}",udp.source_port,udp.destination_port,udp.payload.len());
+                                        }
+
+
+                                    }
+                                    Err(error)=>{
+                                        eprintln!("Invalid UDP Packet:{error}");
+
+                                    }
+
+                                }
+                            }
+                            Err(error)=>{
+                                eprintln!("invalid IPv4 packet: {error}");
+                            }
+                        }
+
                         
                     }
                     ETH_TYPE_IPV6=>{
@@ -131,7 +197,9 @@ fn read_capture(reader:Box<dyn Read>)->Result<CaptureStatistics,ParseErrors>{
     Ok(CaptureStatistics{
         packets_read,
         datalink,
-        protocols,})
+        protocols,
+
+    })
 }
 //To extract the ethernet type 
 fn extract_ethernet(packet:&[u8])->Result<EthernetFrame<'_>,ParseErrors>{
@@ -217,6 +285,36 @@ fn extract_ipv4(packet:&[u8])->Result<Ipv4Packet<'_>,ParseErrors>{
 
 }
 
+
+//UDP Parser 
+fn extract_udp(payload:&[u8])-> Result<UdpDatagram<'_>,ParseErrors>{
+    if payload.len()<8{
+        return Err(ParseErrors::InvalidUdp("Payload shorten than the UDP header".into()));
+
+    }
+
+    let source_port=u16::from_be_bytes([payload[0],payload[1]]);
+    let destination_port=u16::from_be_bytes([payload[2],payload[3]]);
+    let length=u16::from_be_bytes([payload[4],payload[5]]) as usize;
+    let checksum=u16::from_be_bytes([payload[6],payload[7]]);
+    if length<8{
+        return Err(ParseErrors::InvalidUdp("UDP length Smaller than the header size".into()));
+    }
+    if length>payload.len(){
+        return Err(ParseErrors::InvalidUdp("UDP length exceeds available payload".into()));
+    }
+    let udp_payload=&payload[8..length];
+    Ok(
+        UdpDatagram{
+            source_port,
+            destination_port,
+            length:length as u16,
+            checksum,
+            payload:udp_payload,
+    }
+    )
+
+}
 
 //processing a pcap capture and extract its quoate message
 // # Arguments
