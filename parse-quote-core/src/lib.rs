@@ -1,4 +1,4 @@
-use core::{convert::Into, result::Result::Err};
+use core::{convert::{Into, TryInto}, result::Result::Err, usize};
 use std::{collections::HashMap, fs::File, io::Read, path::Path};
 use thiserror::Error;
 use flate2::read::GzDecoder;
@@ -34,6 +34,9 @@ pub enum ParseErrors{
 
     #[error("invalid quote message: {0}")]
     InvalidQuote(String),//For misaligned quote messages
+
+    #[error("invalid IPV4 packet:{0}")]
+    InvalidIpv4(String),
 }
 
 
@@ -63,6 +66,18 @@ pub struct ProtocolStatistics{
     pub ieee_802_3:u64,
     pub other:HashMap<u16,u64>,
 }
+//IPV4 Packets skeleton
+pub struct Ipv4Packet<'a>{
+    pub source:[u8;4],
+    pub destination:[u8;4],
+    pub protocol:u8,
+    pub total_length:u16,
+    pub fragment_offset:u16,
+    pub more_fragments:bool,
+    pub payload: &'a [u8],
+}
+
+
 
 
 //Capturing the pcap file messages
@@ -92,6 +107,7 @@ fn read_capture(reader:Box<dyn Read>)->Result<CaptureStatistics,ParseErrors>{
                 match frame.ethernet_type{
                     ETH_TYPE_IPV4=>{
                         protocols.ipv4+=1;
+                        
                     }
                     ETH_TYPE_IPV6=>{
                         protocols.ipv6+=1;
@@ -148,6 +164,57 @@ fn extract_ethernet(packet:&[u8])->Result<EthernetFrame<'_>,ParseErrors>{
         payload:&packet[offset..],
 
     })
+}
+
+
+//Ipv4 Parser 
+fn extract_ipv4(packet:&[u8])->Result<Ipv4Packet<'_>,ParseErrors>{
+    if packet.len()<20{
+        return Err(ParseErrors::InvalidIpv4("Packet shorter than minimum IPV4 header".into()));
+
+    }
+    let version=packet[0]>>4;
+    let ihl=packet[0] & 0x0F;
+    if version != 4{
+        return Err(ParseErrors::InvalidIpv4("Invalid IPv4 version".into()));
+    }
+    if ihl<5 {
+        return Err(ParseErrors::InvalidIpv4("Invalid IPv4 header length".into()));
+    }
+    let header_length=(ihl as usize) * 4;
+    if packet.len() < header_length{
+        return Err(ParseErrors::InvalidIpv4("Truncated Ipv4 header".into()));
+    }
+
+    let total_length=u16::from_be_bytes([packet[2],packet[3]]);
+    let total_length= total_length as usize;
+    if total_length< header_length{
+        return Err(ParseErrors::InvalidIpv4("Total length smaller than header length".into()));
+    }
+    if packet.len()<total_length{
+        return Err(ParseErrors::InvalidIpv4("Truncated IPV4 Packet".into()));
+    }
+    let flags_offset=u16::from_be_bytes([packet[6],packet[7]]);
+    let more_fragments=(flags_offset & 0x2000)!=0;
+    let fragment_offset=flags_offset & 0x1FFF;
+
+    let source=packet[12..16].try_into().unwrap();
+    let destination=packet[16..20].try_into().unwrap();
+    let protocol=packet[9];
+    let payload=&packet[header_length..total_length];
+    Ok(
+        Ipv4Packet{
+            source,
+            destination,
+            protocol,
+            total_length: total_length as u16,
+            fragment_offset,
+            more_fragments,
+            payload,
+    }
+    )
+
+
 }
 
 
